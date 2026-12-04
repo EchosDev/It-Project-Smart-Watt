@@ -4,13 +4,10 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>SmartWatt — Ağıllı Elektrik Monitorinqi və Qənaət Sistemi</title>
-    <!-- Tailwind CSS (Responsivlik və Müasir Dizayn üçün) -->
     <script src="https://cdn.tailwindcss.com"></script>
-    <!-- FontAwesome İkonlar -->
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
-    <!-- Chart.js (Canlı Qrafik üçün) -->
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
-    <!-- Google Fonts (Inter) -->
+    <script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
     
     <style>
@@ -20,7 +17,7 @@
             color: #f8fafc;
         }
         .glass-card {
-            background: rgba(30, 41, 59, 0.7);
+            background: rgba(30, 41, 59, 0.72);
             backdrop-filter: blur(12px);
             border: 1px solid rgba(255, 255, 255, 0.08);
         }
@@ -45,19 +42,33 @@
                 </div>
                 <div>
                     <h1 class="text-xl font-bold tracking-tight text-white">Smart<span class="text-emerald-400">Watt</span></h1>
-                    <p class="text-xs text-slate-400">Ana Xətt IoT & NILM Analitika</p>
+                    <p class="text-xs text-slate-400">Ana Xətt IoT & NILM İmza Analitikası</p>
                 </div>
             </div>
 
-            <!-- Ana Xətt Sensor Statusu -->
-            <div class="flex items-center gap-4 md:gap-6">
-                <div class="hidden sm:flex items-center gap-2 bg-slate-900/80 px-3 py-1.5 rounded-lg border border-slate-700/60 text-xs">
-                    <span class="w-2.5 h-2.5 rounded-full bg-emerald-400 pulse-dot"></span>
-                    <span class="text-slate-300">Ana Sensor (ESP32 + SCT-013):</span>
-                    <span class="font-semibold text-emerald-400">224V Aktiv</span>
+            <div class="flex flex-wrap items-center gap-2.5 md:gap-3">
+                <div id="mqtt-status-badge" class="flex items-center gap-2 bg-slate-900/80 px-3 py-1.5 rounded-lg border border-slate-700/60 text-xs">
+                    <span id="mqtt-dot" class="w-2.5 h-2.5 rounded-full bg-amber-400"></span>
+                    <span class="text-slate-300">Wokwi / MQTT:</span>
+                    <span id="mqtt-status-text" class="font-semibold text-amber-400">Lokal Simulyasiya</span>
                 </div>
 
-                <button onclick="openAddModal()" class="bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-semibold px-4 py-2 rounded-xl text-sm transition flex items-center gap-2 shadow-lg shadow-emerald-500/20 cursor-pointer">
+                <button id="line-toggle-btn" onclick="toggleMainLine()" class="bg-slate-800 hover:bg-slate-700 text-emerald-400 border border-emerald-500/30 font-semibold px-3.5 py-2 rounded-xl text-xs md:text-sm transition flex items-center gap-2 cursor-pointer">
+                    <i class="fa-solid fa-power-off"></i>
+                    <span id="line-btn-text">Xətt: ON</span>
+                </button>
+
+                <button onclick="resetConsumption()" class="bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 font-medium px-3 py-2 rounded-xl text-xs md:text-sm transition flex items-center gap-1.5 cursor-pointer" title="Yığılmış enerjini sıfırla">
+                    <i class="fa-solid fa-rotate-left"></i>
+                    <span>Sıfırla</span>
+                </button>
+
+                <button onclick="resetSavedDevices()" class="bg-slate-900 hover:bg-slate-800 text-slate-400 hover:text-rose-300 border border-slate-800 font-medium px-3 py-2 rounded-xl text-xs transition flex items-center gap-1.5 cursor-pointer" title="İlkin cihaz bazasına qaytar">
+                    <i class="fa-solid fa-database"></i>
+                    <span class="hidden sm:inline">Bazanı Sıfırla</span>
+                </button>
+
+                <button onclick="openAddModal()" class="bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-semibold px-4 py-2 rounded-xl text-xs md:text-sm transition flex items-center gap-2 shadow-lg shadow-emerald-500/20 cursor-pointer">
                     <i class="fa-solid fa-plus"></i>
                     <span>Yeni Cihaz Tanıt</span>
                 </button>
@@ -65,12 +76,16 @@
         </div>
     </header>
 
+    <!-- Xəbərdarlıq Banneri -->
+    <div id="alert-banner" class="hidden max-w-7xl w-full mx-auto px-4 md:px-8 pt-4">
+        <div id="alert-banner-inner" class="rounded-xl px-4 py-3 text-sm font-medium flex items-center gap-3 border"></div>
+    </div>
+
     <!-- Əsas Kontent -->
     <main class="flex-1 max-w-7xl w-full mx-auto px-4 md:px-8 py-6 space-y-6">
 
-        <!-- 1. Üst Statistika Kartları (4-lü Grid) -->
+        <!-- 1. Üst Statistika Kartları -->
         <section class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            <!-- Anlıq Güc -->
             <div class="glass-card rounded-2xl p-5">
                 <div class="flex justify-between items-start">
                     <div>
@@ -84,21 +99,19 @@
                 <p id="total-amps" class="text-xs text-slate-400 mt-3">Cərəyan şiddəti: <span class="text-slate-200 font-medium">0.00 A</span></p>
             </div>
 
-            <!-- Saatlıq Xərc -->
             <div class="glass-card rounded-2xl p-5">
                 <div class="flex justify-between items-start">
                     <div>
                         <p class="text-xs font-medium text-slate-400 uppercase">Cari Saatlıq Sərfiyyat</p>
-                        <h2 id="hourly-cost" class="text-3xl font-bold text-emerald-400 mt-1">0.00 ₼</h2>
+                        <h2 id="hourly-cost" class="text-3xl font-bold text-emerald-400 mt-1">0.0 qəpik/s</h2>
                     </div>
                     <div class="p-2.5 rounded-xl bg-emerald-500/15 text-emerald-400">
                         <i class="fa-solid fa-coins text-lg"></i>
                     </div>
                 </div>
-                <p class="text-xs text-slate-400 mt-3">Tarif: <span class="text-slate-200 font-medium">0.08 AZN / kWh</span></p>
+                <p class="text-xs text-slate-400 mt-3">Yığılan: <span id="accumulated-kwh" class="text-slate-200 font-medium">0.000 kWh</span> (<span id="accumulated-spent" class="text-emerald-300 font-medium">0.0 qəpik</span>)</p>
             </div>
 
-            <!-- Təxmini Aylıq Xərc -->
             <div class="glass-card rounded-2xl p-5">
                 <div class="flex justify-between items-start">
                     <div>
@@ -109,10 +122,9 @@
                         <i class="fa-solid fa-file-invoice-dollar text-lg"></i>
                     </div>
                 </div>
-                <p class="text-xs text-slate-400 mt-3">Aktiv cihaz sayı: <span id="active-count" class="text-slate-200 font-medium">0</span></p>
+                <p class="text-xs text-slate-400 mt-3">Aktiv cihaz: <span id="active-count" class="text-slate-200 font-medium">0</span> | NILM fərq: <span id="nilm-diff" class="text-amber-300 font-medium">0 W</span></p>
             </div>
 
-            <!-- Aylıq Büdcə Limiti -->
             <div class="glass-card rounded-2xl p-5">
                 <div class="flex justify-between items-center">
                     <p class="text-xs font-medium text-slate-400 uppercase">Aylıq Büdcə Limiti</p>
@@ -130,12 +142,11 @@
 
         <!-- 2. Orta Hissə: Canlı Qrafik və AI Tövsiyələri -->
         <section class="grid grid-cols-1 lg:grid-cols-3 gap-6">
-            <!-- Canlı Ana Xətt Qrafiki -->
             <div class="glass-card rounded-2xl p-5 lg:col-span-2 flex flex-col justify-between">
                 <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
                     <div>
                         <h3 class="font-semibold text-white">Ana Xətt Üzrə Canlı Güc Dalğası (NILM)</h3>
-                        <p class="text-xs text-slate-400">Hər 2 saniyədən bir SCT-013 sensorundan gələn siqnal</p>
+                        <p class="text-xs text-slate-400">Cihaz qoşulanda / söndürüləndə ana xətdəki rəqəmsal imza sıçrayışı</p>
                     </div>
                     <span class="text-xs bg-slate-800 text-emerald-400 px-2.5 py-1 rounded-md border border-slate-700">Real-Time</span>
                 </div>
@@ -144,24 +155,21 @@
                 </div>
             </div>
 
-            <!-- AI Optimizasiya və Xəbərdarlıq Paneli -->
             <div class="glass-card rounded-2xl p-5 flex flex-col justify-between space-y-4">
                 <div>
                     <div class="flex items-center gap-2 text-purple-400 mb-3">
                         <i class="fa-solid fa-wand-magic-sparkles"></i>
-                        <h3 class="font-semibold text-white">AI Qənaət Tövsiyələri</h3>
+                        <h3 class="font-semibold text-white">AI Qənaət və İmza Analizi</h3>
                     </div>
-                    <div id="ai-tips-container" class="space-y-3 text-sm">
-                        <!-- Dinamik tövsiyələr bura gələcək -->
-                    </div>
+                    <div id="ai-tips-container" class="space-y-3 text-sm"></div>
                 </div>
 
                 <div class="bg-slate-900/90 border border-slate-800 rounded-xl p-3.5 text-xs text-slate-300">
                     <div class="flex items-center gap-2 font-semibold text-amber-400 mb-1">
-                        <i class="fa-solid fa-shield-halved"></i>
-                        <span>Təhlükəsizlik Nəzarəti</span>
+                        <i class="fa-solid fa-microchip"></i>
+                        <span>NILM Rəqəmsal İmza Qaydası</span>
                     </div>
-                    Ana xətt yükü 3500W həddini keçdikdə sistem avtomatik xəbərdarlıq göndərir.
+                    Yeni cihazı tanıdarkən əvvəl fon yükü (baseline) ölçülür, cihaz işə salındıqda yaranan <span class="text-emerald-400 font-mono">ΔW</span> sıçrayışı baza imzasına yazılır.
                 </div>
             </div>
         </section>
@@ -171,29 +179,26 @@
             <div class="flex flex-wrap items-center justify-between gap-2">
                 <div>
                     <h3 class="text-lg font-semibold text-white">Tanıdılmış Ev Cihazları (Rəqəmsal İmza Bazası)</h3>
-                    <p class="text-xs text-slate-400">Cihazları yandırıb-söndürərək ana xətdəki dəyişikliyi test edə bilərsiniz</p>
+                    <p class="text-xs text-slate-400">Hər cihazın rəqəmsal imzası (ΔW, cərəyan və saatlıq qəpik) bazada saxlanılır</p>
                 </div>
             </div>
 
-            <div id="devices-grid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                <!-- Cihaz kartları JS vasitəsilə bura əlavə olunur -->
-            </div>
+            <div id="devices-grid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4"></div>
         </section>
 
     </main>
 
-    <!-- Footer -->
     <footer class="border-t border-slate-800/80 py-4 px-4 text-center text-xs text-slate-500">
-        SmartWatt IoT Layihəsi — Azərbaycan Texniki Universiteti | Tələbə Təqdimat Prototipi
+        SmartWatt IoT Layihəsi — Azərbaycan Texniki Universiteti | Topic: <span class="font-mono text-slate-400">smartwatt-6223a1</span>
     </footer>
 
-    <!-- Yeni Cihaz Tanıtma Modalı (Rəqəmsal İmza Simulyasiyası) -->
+    <!-- Yeni Cihaz Tanıtma Modalı -->
     <div id="add-modal" class="fixed inset-0 bg-black/75 backdrop-blur-sm z-50 hidden items-center justify-center p-4">
-        <div class="glass-card bg-slate-900 border border-slate-700 rounded-2xl max-w-md w-full p-6 space-y-5 shadow-2xl">
+        <div class="glass-card bg-slate-900 border border-slate-700 rounded-2xl max-w-lg w-full p-6 space-y-5 shadow-2xl">
             <div class="flex justify-between items-center border-b border-slate-800 pb-3">
                 <h3 class="text-lg font-bold text-white flex items-center gap-2">
                     <i class="fa-solid fa-fingerprint text-emerald-400"></i>
-                    Yeni Cihazın İmzasını Tanıt
+                    Yeni Cihazın İmzasını Tanıt (NILM Kalibrasiya)
                 </h3>
                 <button onclick="closeAddModal()" class="text-slate-400 hover:text-white cursor-pointer">
                     <i class="fa-solid fa-xmark text-lg"></i>
@@ -201,86 +206,126 @@
             </div>
 
             <form id="add-device-form" onsubmit="handleAddDevice(event)" class="space-y-4">
-                <div>
-                    <label class="block text-xs font-medium text-slate-300 mb-1">Cihazın Adı</label>
-                    <input type="text" id="dev-name" required placeholder="Məs: Elektrik Çaydanı" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-emerald-500">
-                </div>
-
-                <div class="grid grid-cols-2 gap-3">
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
-                        <label class="block text-xs font-medium text-slate-300 mb-1">Xüsusi Kod (ID)</label>
-                        <input type="text" id="dev-code" required placeholder="DEV_KETTLE_01" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2.5 text-sm text-emerald-400 font-mono focus:outline-none focus:border-emerald-500">
+                        <label class="block text-xs font-medium text-slate-300 mb-1">Cihazın Adı</label>
+                        <input type="text" id="dev-name" required placeholder="Məs: Elektrikli Sobası" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-emerald-500">
                     </div>
                     <div>
-                        <label class="block text-xs font-medium text-slate-300 mb-1">Güc Sərfiyyatı (Watt)</label>
-                        <input type="number" id="dev-watts" required min="5" max="5000" placeholder="2000" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-emerald-500">
+                        <label class="block text-xs font-medium text-slate-300 mb-1">Unikal Kod (ID)</label>
+                        <input type="text" id="dev-code" required placeholder="DEV_OVEN_01" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2.5 text-sm text-emerald-400 font-mono focus:outline-none focus:border-emerald-500">
                     </div>
                 </div>
 
-                <div class="grid grid-cols-2 gap-3">
+                <div class="grid grid-cols-3 gap-3">
                     <div>
-                        <label class="block text-xs font-medium text-slate-300 mb-1">Kateqoriya İkonu</label>
+                        <label class="block text-xs font-medium text-slate-300 mb-1">Güc Sıçrayışı (Watt)</label>
+                        <input type="number" id="dev-watts" required min="5" max="5000" placeholder="1500" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-emerald-500">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-medium text-slate-300 mb-1">İkon</label>
                         <select id="dev-icon" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2.5 text-sm text-white focus:outline-none focus:border-emerald-500">
+                            <option value="fa-fire-burner">Soba / Mətbəx</option>
+                            <option value="fa-mug-hot">Çaydan</option>
                             <option value="fa-snowflake">Kondisioner / Soyuducu</option>
-                            <option value="fa-mug-hot">Çaydan / Mətbəx</option>
-                            <option value="fa-tv">Televizor / Kompüter</option>
+                            <option value="fa-tv">TV / Kompüter</option>
                             <option value="fa-shirt">Paltaryuyan / Ütü</option>
                             <option value="fa-lightbulb">İşıqlandırma</option>
                             <option value="fa-plug">Digər Cihaz</option>
                         </select>
                     </div>
                     <div>
-                        <label class="block text-xs font-medium text-slate-300 mb-1">Gündəlik İşləmə (Saat)</label>
-                        <input type="number" id="dev-hours" required min="0.5" max="24" step="0.5" value="2" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-emerald-500">
+                        <label class="block text-xs font-medium text-slate-300 mb-1">Gündəlik (Saat)</label>
+                        <input type="number" id="dev-hours" required min="0.5" max="24" step="0.5" value="1.5" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-emerald-500">
                     </div>
                 </div>
 
-                <!-- Kalibrasiya Simulyasiya Qutusu -->
-                <div id="calibration-box" class="bg-slate-950/90 border border-emerald-500/30 rounded-xl p-3.5 text-xs space-y-2">
-                    <div class="flex items-center justify-between">
-                        <span class="text-slate-300 font-medium">Ana Xətt Siqnal Analizi:</span>
-                        <button type="button" onclick="simulateSignature()" class="text-emerald-400 hover:underline font-semibold cursor-pointer">
-                            <i class="fa-solid fa-wave-square"></i> Siqnalı Oxu
-                        </button>
+                <!-- 2-Addımlı İmza Oxuma (Baseline -> Delta) -->
+                <div id="calibration-box" class="bg-slate-950/95 border border-emerald-500/30 rounded-xl p-4 text-xs space-y-2.5">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                        <span class="text-slate-200 font-semibold">Ana Xətt İmza Kalibrasiyası:</span>
+                        <div class="flex items-center gap-3">
+                            <button type="button" onclick="captureBaseline()" class="text-sky-400 hover:underline font-medium cursor-pointer">
+                                1. Fonu Oxu
+                            </button>
+                            <button type="button" onclick="simulateSignature()" class="text-emerald-400 hover:underline font-semibold cursor-pointer">
+                                <i class="fa-solid fa-wave-square"></i> 2. İmzanı Oxu
+                            </button>
+                        </div>
                     </div>
-                    <p id="calibration-status" class="text-slate-400">Cihazı qoşun və "Siqnalı Oxu" düyməsinə basaraq elektrik imzasını qeydə alın.</p>
+                    <p id="calibration-status" class="text-slate-400 leading-relaxed">
+                        Addım 1: Fon yükünü qeyd edin (və ya birbaşa "İmzanı Oxu" basın). Cihazın <span class="text-slate-200">ΔW</span>, <span class="text-slate-200">ΔA</span> və saatlıq qəpik imzası yaradılacaq.
+                    </p>
                 </div>
 
                 <div class="flex justify-end gap-2 pt-2">
                     <button type="button" onclick="closeAddModal()" class="px-4 py-2 rounded-xl text-sm text-slate-300 hover:bg-slate-800 cursor-pointer">Ləğv et</button>
-                    <button type="submit" class="bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-semibold px-5 py-2 rounded-xl text-sm transition cursor-pointer">Yadda Saxla</button>
+                    <button type="submit" class="bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-semibold px-5 py-2 rounded-xl text-sm transition cursor-pointer">İmzanı Bazaya Yaz</button>
                 </div>
             </form>
         </div>
     </div>
 
-    <!-- JavaScript Məntiqi -->
     <script>
-        // Azərbaycanda əhali üçün standart elektrik tarifi (1 kWh = 0.08 AZN)
-        const TARIFF_AZN = 0.08;
-        let monthlyBudget = 50;
+        const MQTT_WS_URL  = "wss://broker.hivemq.com:8884/mqtt";
+        const TOPIC_ROOT   = "smartwatt-6223a1";
+        const TOPIC_DATA   = `${TOPIC_ROOT}/data`;
+        const TOPIC_CMD    = `${TOPIC_ROOT}/cmd`;
 
-        // İlkin Tanıdılmış Cihazlar Siyahısı
-        let devices = [
-            { id: 1, name: "Kondisioner (AUX Inverter)", code: "DEV_AC_01", watts: 1200, dailyHours: 6, icon: "fa-snowflake", isOn: true },
-            { id: 2, name: "Soyuducu (Samsung)", code: "DEV_FRIDGE_01", watts: 150, dailyHours: 24, icon: "fa-snowflake", isOn: true },
-            { id: 3, name: "Kompüter Sistemi (PC)", code: "DEV_PC_01", watts: 350, dailyHours: 5, icon: "fa-tv", isOn: true },
-            { id: 4, name: "Paltaryuyan Maşın", code: "DEV_WASH_01", watts: 1800, dailyHours: 1, icon: "fa-shirt", isOn: false },
-            { id: 5, name: "Ümumi Ev İşıqlandırması", code: "DEV_LIGHT_01", watts: 120, dailyHours: 6, icon: "fa-lightbulb", isOn: true }
+        const STORAGE_DEVICES_KEY = "smartwatt_devices_v1";
+        const STORAGE_BUDGET_KEY  = "smartwatt_budget_v1";
+
+        const TARIFF_AZN = 0.08;
+        let monthlyBudget = Number(localStorage.getItem(STORAGE_BUDGET_KEY)) || 50;
+        let lineOn = true;
+        let isLiveWokwi = false;
+        let lastWokwiMsgTime = 0;
+        let baselineWatts = null;
+        let signatureVerified = false;
+
+        const DEFAULT_DEVICES = [
+            { id: 1, key: "kondisioner", name: "Kondisioner (Potensiometr)", code: "DEV_AC_01", watts: 0, maxWatts: 1200, dailyHours: 6, icon: "fa-snowflake", isOn: false, isAnalog: true, sigCode: "SIG-AC-012" },
+            { id: 2, key: "caydan", name: "Çaydan (Btn 13)", code: "DEV_KETTLE_01", watts: 2000, dailyHours: 0.5, icon: "fa-mug-hot", isOn: false, sigCode: "SIG-KT-200" },
+            { id: 3, key: "soyuducu", name: "Soyuducu (Btn 14)", code: "DEV_FRIDGE_01", watts: 150, dailyHours: 24, icon: "fa-snowflake", isOn: true, sigCode: "SIG-FR-015" },
+            { id: 4, key: "televizor", name: "Televizor (Btn 27)", code: "DEV_TV_01", watts: 100, dailyHours: 4, icon: "fa-tv", isOn: false, sigCode: "SIG-TV-010" },
+            { id: 5, key: "paltaryuyan", name: "Paltaryuyan (Btn 26)", code: "DEV_WASH_01", watts: 500, dailyHours: 1, icon: "fa-shirt", isOn: false, sigCode: "SIG-WS-050" }
         ];
 
-        // Chart.js Canlı Qrafik Qurulması
-        const ctx = document.getElementById('powerChart').getContext('2d');
-        const initialLabels = ['10 san əvvəl', '8 san əvvəl', '6 san əvvəl', '4 san əvvəl', '2 san əvvəl', 'İndi'];
-        const initialData = [1820, 1815, 1830, 1820, 1825, 1820];
+        function loadDevices() {
+            try {
+                const raw = localStorage.getItem(STORAGE_DEVICES_KEY);
+                if (!raw) return structuredClone(DEFAULT_DEVICES);
+                const parsed = JSON.parse(raw);
+                return Array.isArray(parsed) && parsed.length > 0 ? parsed : structuredClone(DEFAULT_DEVICES);
+            } catch {
+                return structuredClone(DEFAULT_DEVICES);
+            }
+        }
 
+        function saveDevices() {
+            localStorage.setItem(STORAGE_DEVICES_KEY, JSON.stringify(devices));
+        }
+
+        let devices = loadDevices();
+
+        let wokwiTelemetry = {
+            total: null,
+            cost: 0,
+            kwh: 0,
+            spent: 0,
+            budgetPct: 0,
+            budgetWarn: false,
+            alarm: false
+        };
+
+        const ctx = document.getElementById('powerChart').getContext('2d');
         const powerChart = new Chart(ctx, {
             type: 'line',
             data: {
-                labels: initialLabels,
+                labels: ['10s', '8s', '6s', '4s', '2s', 'İndi'],
                 datasets: [{
                     label: 'Ana Xətt Gücü (Watt)',
-                    data: initialData,
+                    data: [150, 150, 150, 150, 150, 150],
                     borderColor: '#10b981',
                     backgroundColor: 'rgba(16, 185, 129, 0.12)',
                     borderWidth: 2.5,
@@ -293,9 +338,7 @@
             options: {
                 responsive: true,
                 maintainAspectRatio: false,
-                plugins: {
-                    legend: { display: false }
-                },
+                plugins: { legend: { display: false } },
                 scales: {
                     y: {
                         beginAtZero: true,
@@ -310,52 +353,194 @@
             }
         });
 
-        // Cihazları Ekrana Çıxarmaq və Hesablamaları Yeniləmək
+        const mqttClient = mqtt.connect(MQTT_WS_URL, {
+            clientId: "smartwatt-web-" + Math.random().toString(16).slice(2, 8),
+            clean: true,
+            reconnectPeriod: 2000
+        });
+
+        function setMqttBadge(state) {
+            const dot = document.getElementById("mqtt-dot");
+            const txt = document.getElementById("mqtt-status-text");
+            if (state === "live") {
+                dot.className = "w-2.5 h-2.5 rounded-full bg-emerald-400 pulse-dot";
+                txt.className = "font-semibold text-emerald-400";
+                txt.innerText = "Wokwi Canlı Qoşulu";
+            } else if (state === "connected") {
+                dot.className = "w-2.5 h-2.5 rounded-full bg-sky-400";
+                txt.className = "font-semibold text-sky-400";
+                txt.innerText = "Broker Aktiv (Data Gözlənilir)";
+            } else {
+                dot.className = "w-2.5 h-2.5 rounded-full bg-amber-400";
+                txt.className = "font-semibold text-amber-400";
+                txt.innerText = "Lokal Simulyasiya";
+            }
+        }
+
+        mqttClient.on("connect", () => {
+            mqttClient.subscribe(TOPIC_DATA, (err) => {
+                if (!err) setMqttBadge("connected");
+            });
+        });
+
+        mqttClient.on("offline", () => {
+            isLiveWokwi = false;
+            setMqttBadge("sim");
+        });
+
+        mqttClient.on("message", (topic, message) => {
+            if (topic !== TOPIC_DATA) return;
+            try {
+                const payload = JSON.parse(message.toString());
+                isLiveWokwi = true;
+                lastWokwiMsgTime = Date.now();
+                setMqttBadge("live");
+
+                lineOn = Boolean(payload.line);
+                wokwiTelemetry = {
+                    total: Number(payload.total ?? 0),
+                    cost: Number(payload.cost ?? 0),
+                    kwh: Number(payload.kwh ?? 0),
+                    spent: Number(payload.spent ?? 0),
+                    budgetPct: Number(payload.budgetPct ?? 0),
+                    budgetWarn: Boolean(payload.budgetWarn),
+                    alarm: Boolean(payload.alarm)
+                };
+
+                devices.forEach(dev => {
+                    if (dev.key && payload[dev.key] !== undefined) {
+                        const w = Number(payload[dev.key]);
+                        dev.watts = w;
+                        dev.isOn = lineOn && w > 0;
+                    }
+                });
+
+                renderDashboard();
+                pushChartPoint(getEffectiveTotalWatts());
+            } catch (e) {
+                console.error("JSON parse xətası:", e);
+            }
+        });
+
+        function sendMqttCommand(cmdObjOrStr) {
+            if (mqttClient && mqttClient.connected) {
+                const msg = typeof cmdObjOrStr === "string" ? cmdObjOrStr : JSON.stringify(cmdObjOrStr);
+                mqttClient.publish(TOPIC_CMD, msg);
+            }
+        }
+
+        function getCustomActiveWatts() {
+            if (!lineOn) return 0;
+            return devices
+                .filter(d => !d.key && d.isOn)
+                .reduce((sum, d) => sum + Number(d.watts || 0), 0);
+        }
+
+        function getEffectiveTotalWatts() {
+            if (!lineOn) return 0;
+            const customW = getCustomActiveWatts();
+            if (isLiveWokwi && wokwiTelemetry.total !== null) {
+                return wokwiTelemetry.total + customW;
+            }
+            const baseW = devices
+                .filter(d => d.key && d.isOn)
+                .reduce((sum, d) => sum + Number(d.watts || 0), 0);
+            return baseW + customW;
+        }
+
+        function toggleMainLine() {
+            lineOn = !lineOn;
+            sendMqttCommand(lineOn ? "ON" : "OFF");
+            if (!isLiveWokwi && !lineOn) {
+                devices.forEach(d => d.isOn = false);
+            }
+            renderDashboard();
+        }
+
+        function resetConsumption() {
+            sendMqttCommand("RESET");
+            wokwiTelemetry.kwh = 0;
+            wokwiTelemetry.spent = 0;
+            wokwiTelemetry.budgetPct = 0;
+            wokwiTelemetry.budgetWarn = false;
+            renderDashboard();
+        }
+
+        function resetSavedDevices() {
+            if (confirm("Əlavə etdiyiniz yeni cihazlar silinib ilkin siyahı bərpa olunsun?")) {
+                localStorage.removeItem(STORAGE_DEVICES_KEY);
+                devices = structuredClone(DEFAULT_DEVICES);
+                renderDashboard();
+            }
+        }
+
+        function pushChartPoint(val) {
+            const now = new Date();
+            const timeStr = now.getHours().toString().padStart(2, '0') + ':' +
+                            now.getMinutes().toString().padStart(2, '0') + ':' +
+                            now.getSeconds().toString().padStart(2, '0');
+            powerChart.data.labels.push(timeStr);
+            powerChart.data.datasets[0].data.push(Math.max(0, val));
+            if (powerChart.data.labels.length > 12) {
+                powerChart.data.labels.shift();
+                powerChart.data.datasets[0].data.shift();
+            }
+            powerChart.update('none');
+        }
+
         function renderDashboard() {
             const grid = document.getElementById('devices-grid');
             grid.innerHTML = '';
 
-            let currentTotalWatts = 0;
+            document.getElementById('line-btn-text').innerText = lineOn ? "Xətt: ON" : "Xətt: OFF";
+
             let estimatedMonthlyAZN = 0;
             let activeDevicesCount = 0;
+            let knownActiveSum = 0;
 
             devices.forEach(dev => {
-                // 1 saat işləsə neçə qəpik yazar? (Watt / 1000 * 0.08 * 100)
-                const qepikPerHour = ((dev.watts / 1000) * TARIFF_AZN * 100).toFixed(1);
-                
-                // Aylıq təxmini xərc (30 gün əsasında)
-                const devMonthlyCost = (dev.watts / 1000) * dev.dailyHours * 30 * TARIFF_AZN;
+                const effectiveWatts = (lineOn && dev.isOn) ? Number(dev.watts || 0) : 0;
+                const qepikPerHour = ((effectiveWatts / 1000) * TARIFF_AZN * 100).toFixed(1);
+                const basisWatt = Number(dev.watts || dev.maxWatts || 150);
+                const devMonthlyCost = (basisWatt / 1000) * Number(dev.dailyHours || 1) * 30 * TARIFF_AZN;
                 estimatedMonthlyAZN += devMonthlyCost;
 
-                if (dev.isOn) {
-                    currentTotalWatts += dev.watts;
+                if (lineOn && dev.isOn) {
                     activeDevicesCount++;
+                    knownActiveSum += effectiveWatts;
                 }
 
+                const isCardActive = lineOn && dev.isOn;
                 const card = document.createElement('div');
-                card.className = `glass-card rounded-2xl p-5 transition duration-300 border ${dev.isOn ? 'border-emerald-500/40' : 'border-slate-800 opacity-75'}`;
+                card.className = `glass-card rounded-2xl p-5 transition duration-300 border ${isCardActive ? 'border-emerald-500/40' : 'border-slate-800 opacity-75'}`;
                 card.innerHTML = `
-                    <div class="flex justify-between items-start">
+                    <div class="flex justify-between items-start gap-2">
                         <div class="flex items-center gap-3">
-                            <div class="w-11 h-11 rounded-xl flex items-center justify-center text-lg ${dev.isOn ? 'bg-emerald-500/20 text-emerald-400' : 'bg-slate-800 text-slate-400'}">
+                            <div class="w-11 h-11 rounded-xl flex items-center justify-center text-lg ${isCardActive ? 'bg-emerald-500/20 text-emerald-400' : 'bg-slate-800 text-slate-400'}">
                                 <i class="fa-solid ${dev.icon}"></i>
                             </div>
                             <div>
                                 <h4 class="font-semibold text-white text-sm">${dev.name}</h4>
-                                <span class="text-[11px] font-mono text-slate-400 bg-slate-900 px-2 py-0.5 rounded border border-slate-800">${dev.code}</span>
+                                <div class="flex items-center gap-1.5 mt-0.5 flex-wrap">
+                                    <span class="text-[11px] font-mono text-slate-400 bg-slate-900 px-2 py-0.5 rounded border border-slate-800">${dev.code}</span>
+                                    ${dev.sigCode ? `<span class="text-[10px] font-mono text-emerald-400/90 bg-emerald-500/10 px-1.5 py-0.5 rounded">${dev.sigCode}</span>` : ''}
+                                </div>
                             </div>
                         </div>
 
-                        <!-- Yandır/Söndür Düyməsi -->
-                        <button onclick="toggleDevice(${dev.id})" class="w-12 h-6 rounded-full transition-colors p-1 cursor-pointer ${dev.isOn ? 'bg-emerald-500' : 'bg-slate-700'}">
-                            <div class="w-4 h-4 rounded-full bg-white transition-transform ${dev.isOn ? 'translate-x-6' : 'translate-x-0'}"></div>
-                        </button>
+                        ${dev.isAnalog ? `
+                            <span class="text-[11px] px-2.5 py-1 rounded-full bg-sky-500/15 text-sky-300 border border-sky-500/30">0–1200W Pot</span>
+                        ` : `
+                            <button onclick="toggleDevice(${dev.id})" class="w-12 h-6 rounded-full transition-colors p-1 cursor-pointer ${isCardActive ? 'bg-emerald-500' : 'bg-slate-700'}">
+                                <div class="w-4 h-4 rounded-full bg-white transition-transform ${isCardActive ? 'translate-x-6' : 'translate-x-0'}"></div>
+                            </button>
+                        `}
                     </div>
 
                     <div class="mt-4 pt-3 border-t border-slate-800/80 flex items-center justify-between text-xs">
                         <div>
                             <span class="text-slate-400 block">Anlıq Güc</span>
-                            <span class="font-bold text-base ${dev.isOn ? 'text-white' : 'text-slate-500'}">${dev.isOn ? dev.watts + ' W' : '0 W (Sönülü)'}</span>
+                            <span class="font-bold text-base ${isCardActive ? 'text-white' : 'text-slate-500'}">${effectiveWatts} W</span>
                         </div>
                         <div class="text-right">
                             <span class="text-slate-400 block">1 saat işləsə</span>
@@ -365,32 +550,36 @@
 
                     <div class="mt-3 flex items-center justify-between text-[11px] text-slate-400">
                         <span>Aylıq təxmini (${dev.dailyHours}s/gün): <strong class="text-slate-200">${devMonthlyCost.toFixed(2)} ₼</strong></span>
-                        <button onclick="deleteDevice(${dev.id})" class="text-rose-400/80 hover:text-rose-400 cursor-pointer" title="Cihazı sil">
-                            <i class="fa-solid fa-trash-can"></i>
-                        </button>
+                        ${!dev.key ? `<button onclick="deleteDevice(${dev.id})" class="text-rose-400/80 hover:text-rose-400 cursor-pointer" title="Cihazı sil"><i class="fa-solid fa-trash-can"></i> Sil</button>` : `<span>${isLiveWokwi ? 'Wokwi Sync' : 'Baza Cihazı'}</span>`}
                     </div>
                 `;
                 grid.appendChild(card);
             });
 
-            // Üst Kartları Yenilə
+            const currentTotalWatts = getEffectiveTotalWatts();
             const currentAmps = (currentTotalWatts / 224).toFixed(2);
-            const hourlyAZN = ((currentTotalWatts / 1000) * TARIFF_AZN).toFixed(3);
+            const hourlyQepik = ((currentTotalWatts / 1000) * TARIFF_AZN * 100).toFixed(1);
+            const nilmDiff = Math.max(0, currentTotalWatts - knownActiveSum);
+
+            const budgetPercent = isLiveWokwi && getCustomActiveWatts() === 0
+                ? Math.min(Math.round(wokwiTelemetry.budgetPct), 100)
+                : Math.min(Math.round((estimatedMonthlyAZN / monthlyBudget) * 100), 100);
 
             document.getElementById('total-watts').innerText = `${currentTotalWatts} W`;
             document.getElementById('total-amps').innerHTML = `Cərəyan şiddəti: <span class="text-slate-200 font-medium">${currentAmps} A</span>`;
-            document.getElementById('hourly-cost').innerText = `${hourlyAZN} ₼`;
+            document.getElementById('hourly-cost').innerText = `${hourlyQepik} qəpik/s`;
+            document.getElementById('accumulated-kwh').innerText = `${wokwiTelemetry.kwh.toFixed(3)} kWh`;
+            document.getElementById('accumulated-spent').innerText = `${wokwiTelemetry.spent.toFixed(1)} qəpik`;
             document.getElementById('monthly-cost').innerText = `${estimatedMonthlyAZN.toFixed(2)} ₼`;
             document.getElementById('active-count').innerText = `${activeDevicesCount} / ${devices.length}`;
+            document.getElementById('nilm-diff').innerText = `${nilmDiff} W`;
 
-            // Büdcə Limitini Hesabla
-            const budgetPercent = Math.min(Math.round((estimatedMonthlyAZN / monthlyBudget) * 100), 100);
             document.getElementById('budget-percent').innerText = `${budgetPercent}%`;
             document.getElementById('budget-limit-text').innerText = monthlyBudget;
-            
+
             const budgetBar = document.getElementById('budget-bar');
             budgetBar.style.width = `${budgetPercent}%`;
-            if (budgetPercent >= 80) {
+            if (budgetPercent >= 80 || wokwiTelemetry.budgetWarn) {
                 budgetBar.className = 'bg-rose-500 h-full transition-all duration-500';
             } else if (budgetPercent >= 60) {
                 budgetBar.className = 'bg-amber-500 h-full transition-all duration-500';
@@ -398,51 +587,92 @@
                 budgetBar.className = 'bg-emerald-500 h-full transition-all duration-500';
             }
 
-            updateAITips(currentTotalWatts, estimatedMonthlyAZN);
+            updateAlerts(currentTotalWatts, budgetPercent);
+            updateAITips(currentTotalWatts, nilmDiff, estimatedMonthlyAZN);
         }
 
-        // Dinamik AI Tövsiyələri
-        function updateAITips(currentWatts, monthlyAZN) {
+        function updateAlerts(currentWatts, budgetPct) {
+            const banner = document.getElementById("alert-banner");
+            const inner = document.getElementById("alert-banner-inner");
+            const isOverload = wokwiTelemetry.alarm || currentWatts >= 3000;
+            const isBudgetAlert = wokwiTelemetry.budgetWarn || budgetPct >= 80;
+
+            if (isOverload) {
+                banner.classList.remove("hidden");
+                inner.className = "rounded-xl px-4 py-3 text-sm font-medium flex items-center gap-3 bg-rose-500/15 border-rose-500/40 text-rose-200";
+                inner.innerHTML = `<i class="fa-solid fa-triangle-exclamation text-rose-400 text-lg"></i><span><strong>AŞIRI YÜKLƏNMƏ (${currentWatts}W):</strong> Ana xətt limiti (3000W) keçilib! Yuxarıdan <strong>Xətt: OFF</strong> edə bilərsiniz.</span>`;
+            } else if (isBudgetAlert) {
+                banner.classList.remove("hidden");
+                inner.className = "rounded-xl px-4 py-3 text-sm font-medium flex items-center gap-3 bg-amber-500/15 border-amber-500/40 text-amber-200";
+                inner.innerHTML = `<i class="fa-solid fa-bell text-amber-400 text-lg"></i><span><strong>BÜDCƏ XƏBƏRDARLIĞI (${budgetPct}%):</strong> Sərfiyyat aylıq limitin 80%-inə çatıb.</span>`;
+            } else {
+                banner.classList.add("hidden");
+            }
+        }
+
+        function updateAITips(currentWatts, nilmDiff, monthlyAZN) {
             const container = document.getElementById('ai-tips-container');
             let tips = [];
 
-            const ac = devices.find(d => d.code.includes('AC') && d.isOn);
-            if (ac) {
-                tips.push(`<div class="p-3 rounded-xl bg-purple-500/10 border border-purple-500/20 text-slate-200">
-                    <strong class="text-purple-300">Kondisioner Analizi:</strong> Temperaturu 2°C qaldırsanız, ayda təxminən <strong>8.50 AZN</strong> qənaət edə bilərsiniz.
+            if (nilmDiff > 25) {
+                tips.push(`<div class="p-3 rounded-xl bg-sky-500/10 border border-sky-500/25 text-slate-200">
+                    <strong class="text-sky-300">Yeni İmza Siqnalı (+${nilmDiff}W):</strong> Ana xətdə tanınmamış əlavə yük aşkarlandı. "Yeni Cihaz Tanıt" ilə imzasını qeydə ala bilərsiniz.
                 </div>`);
             }
 
-            if (monthlyAZN > monthlyBudget * 0.8) {
-                tips.push(`<div class="p-3 rounded-xl bg-rose-500/10 border border-rose-500/20 text-slate-200">
-                    <strong class="text-rose-400">Büdcə Xəbərdarlığı:</strong> Aylıq limitin 80%-ni keçmisiniz. Yüksək Watt-lı cihazların işləmə saatını azaldın.
+            const highPower = devices.find(d => lineOn && d.isOn && Number(d.watts) >= 1500);
+            if (highPower) {
+                tips.push(`<div class="p-3 rounded-xl bg-amber-500/10 border border-amber-500/20 text-slate-200">
+                    <strong class="text-amber-300">Yüksək Güclü Cihaz (${highPower.name}):</strong> ${highPower.watts}W sərf edir. Eyni vaxtda başqa ağır cihaz qoşmayın.
                 </div>`);
-            } else {
+            }
+
+            if (tips.length === 0) {
                 tips.push(`<div class="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-slate-200">
-                    <strong class="text-emerald-400">Optimal Rejim:</strong> Hazırkı sərfiyyat aylıq ${monthlyBudget} AZN büdcə limitinizə tam uyğundur.
+                    <strong class="text-emerald-400">Optimal Rejim:</strong> Bütün yüklər tanınıb və təhlükəsiz həddədir.
                 </div>`);
             }
 
             container.innerHTML = tips.join('');
         }
 
-        // Cihazı Yandır / Söndür
         function toggleDevice(id) {
             const dev = devices.find(d => d.id === id);
-            if (dev) {
-                dev.isOn = !dev.isOn;
-                renderDashboard();
+            if (!dev || dev.isAnalog) return;
+
+            // Əgər Wokwi-nin sabit cihazıdırsa və Wokwi canlı qoşuludursa, Wokwi düyməsindən idarə olunur
+            if (dev.key && isLiveWokwi) {
+                alert("Bu cihaz Wokwi-dəki fiziki düyməyə bağlıdır — onu Wokwi simulyasiyasından yandırıb-söndürün.");
+                return;
             }
+
+            dev.isOn = !dev.isOn;
+            if (dev.isOn && !lineOn) {
+                lineOn = true;
+                sendMqttCommand("ON");
+            }
+            saveDevices();
+            renderDashboard();
+            pushChartPoint(getEffectiveTotalWatts());
         }
 
-        // Cihazı Sil
         function deleteDevice(id) {
+            const dev = devices.find(d => d.id === id);
             devices = devices.filter(d => d.id !== id);
+            saveDevices();
+            if (dev) {
+                sendMqttCommand({ cmd: "DEL_DEV", code: dev.code, name: dev.name });
+            }
             renderDashboard();
         }
 
-        // Modal İdarəetməsi
         function openAddModal() {
+            baselineWatts = getEffectiveTotalWatts();
+            signatureVerified = false;
+            const suggestedCode = "DEV_CUSTOM_" + String(devices.length + 1).padStart(2, "0");
+            document.getElementById('dev-code').value = suggestedCode;
+            document.getElementById('calibration-status').innerHTML =
+                `Fon yükü oxundu: <strong class="text-sky-300">${baselineWatts} W</strong>. İndi cihazın Watt-ını yazın və <strong>2. İmzanı Oxu</strong> düyməsinə basın.`;
             document.getElementById('add-modal').classList.remove('hidden');
             document.getElementById('add-modal').classList.add('flex');
         }
@@ -451,71 +681,107 @@
             document.getElementById('add-modal').classList.add('hidden');
             document.getElementById('add-modal').classList.remove('flex');
             document.getElementById('add-device-form').reset();
-            document.getElementById('calibration-status').innerText = 'Cihazı qoşun və "Siqnalı Oxu" düyməsinə basaraq elektrik imzasını qeydə alın.';
+            baselineWatts = null;
+            signatureVerified = false;
         }
 
-        // Rəqəmsal İmza Oxuma Simulyasiyası
+        function captureBaseline() {
+            baselineWatts = getEffectiveTotalWatts();
+            document.getElementById('calibration-status').innerHTML =
+                `<span class="text-sky-300 font-medium"><i class="fa-solid fa-check"></i> Fon yükü (Baseline) qeydə alındı: ${baselineWatts} W</span>. İndi cihazı işə salın və <strong>2. İmzanı Oxu</strong> basın.`;
+        }
+
         function simulateSignature() {
             const status = document.getElementById('calibration-status');
             const wattsInput = document.getElementById('dev-watts');
-            status.innerHTML = '<span class="text-amber-400"><i class="fa-solid fa-spinner fa-spin"></i> Ana xətdəki harmonik dalğa oxunur...</span>';
-            
+            const currentW = getEffectiveTotalWatts();
+            const baseW = baselineWatts !== null ? baselineWatts : currentW;
+
+            status.innerHTML = '<span class="text-amber-400"><i class="fa-solid fa-spinner fa-spin"></i> Ana xətdəki cərəyan sıçrayışı (ΔW) və harmonik imza analiz olunur...</span>';
+
             setTimeout(() => {
-                const detectedWatt = wattsInput.value || 1500;
-                if (!wattsInput.value) wattsInput.value = detectedWatt;
-                status.innerHTML = `<span class="text-emerald-400 font-medium"><i class="fa-solid fa-check-circle"></i> Rəqəmsal imza təsdiqləndi! Sıçrayış: +${detectedWatt}W (Faza sürüşməsi: 0.94)</span>`;
-            }, 1000);
+                // Əgər ana xətdə real artım varsa, onu da nəzərə al; yoxdursa inputdakı/standart dəyəri götür
+                const measuredDelta = Math.max(0, currentW - baseW);
+                const detectedWatt = Number(wattsInput.value) || (measuredDelta > 20 ? measuredDelta : 1200);
+                wattsInput.value = detectedWatt;
+
+                const deltaAmps = (detectedWatt / 224).toFixed(2);
+                const qepikPerHour = ((detectedWatt / 1000) * TARIFF_AZN * 100).toFixed(1);
+                signatureVerified = true;
+
+                status.innerHTML = `
+                    <span class="text-emerald-400 font-semibold"><i class="fa-solid fa-circle-check"></i> Rəqəmsal İmza Hazırdır:</span><br>
+                    Sıçrayış: <strong class="text-white">+${detectedWatt} W</strong> (${deltaAmps} A) | Saatlıq təsir: <strong class="text-amber-300">~${qepikPerHour} qəpik/s</strong> (Fon: ${baseW} W)
+                `;
+            }, 700);
         }
 
-        // Yeni Cihaz Əlavə Etmək
         function handleAddDevice(e) {
             e.preventDefault();
+            const name = document.getElementById('dev-name').value.trim();
+            const code = document.getElementById('dev-code').value.trim().toUpperCase();
+            const watts = parseInt(document.getElementById('dev-watts').value, 10);
+            const icon = document.getElementById('dev-icon').value;
+            const dailyHours = parseFloat(document.getElementById('dev-hours').value);
+
+            const sigCode = `SIG-${code.slice(-6)}-${watts}W`;
+
             const newDev = {
                 id: Date.now(),
-                name: document.getElementById('dev-name').value,
-                code: document.getElementById('dev-code').value.toUpperCase(),
-                watts: parseInt(document.getElementById('dev-watts').value),
-                dailyHours: parseFloat(document.getElementById('dev-hours').value),
-                icon: document.getElementById('dev-icon').value,
-                isOn: true
+                key: null,
+                name,
+                code,
+                watts,
+                dailyHours,
+                icon,
+                isOn: true,
+                sigCode
             };
+
             devices.unshift(newDev);
+            saveDevices();
+
+            if (!lineOn) {
+                lineOn = true;
+                sendMqttCommand("ON");
+            }
+
+            sendMqttCommand({
+                cmd: "ADD_DEV",
+                name,
+                code,
+                watts,
+                sigCode
+            });
+
             renderDashboard();
+            pushChartPoint(getEffectiveTotalWatts());
             closeAddModal();
         }
 
-        // Büdcə Limitini Dəyişmək
         function editBudget() {
             const val = prompt("Yeni aylıq büdcə limitini daxil edin (AZN):", monthlyBudget);
-            if (val && !isNaN(val) && val > 0) {
+            if (val && !isNaN(val) && Number(val) > 0) {
                 monthlyBudget = parseFloat(val);
+                localStorage.setItem(STORAGE_BUDGET_KEY, String(monthlyBudget));
                 renderDashboard();
             }
         }
 
-        // Canlı Qrafiki Hər 2 Saniyədən Bir Yenilə (Sensor Simulyasiyası)
         setInterval(() => {
-            const currentTotal = devices.filter(d => d.isOn).reduce((sum, d) => sum + d.watts, 0);
-            // Real sensor kimi +/- 8W kiçik dalğalanma əlavə edirik
-            const noise = currentTotal > 0 ? Math.floor(Math.random() * 16) - 8 : 0;
-            const liveVal = Math.max(0, currentTotal + noise);
-
-            const now = new Date();
-            const timeStr = now.getHours().toString().padStart(2, '0') + ':' + 
-                            now.getMinutes().toString().padStart(2, '0') + ':' + 
-                            now.getSeconds().toString().padStart(2, '0');
-
-            powerChart.data.labels.push(timeStr);
-            powerChart.data.datasets[0].data.push(liveVal);
-
-            if (powerChart.data.labels.length > 10) {
-                powerChart.data.labels.shift();
-                powerChart.data.datasets[0].data.shift();
+            if (isLiveWokwi && (Date.now() - lastWokwiMsgTime > 4000)) {
+                isLiveWokwi = false;
+                setMqttBadge("sim");
             }
-            powerChart.update('none');
+            if (!isLiveWokwi) {
+                const baseTotal = getEffectiveTotalWatts();
+                const noise = baseTotal > 0 ? Math.floor(Math.random() * 12) - 6 : 0;
+                const liveVal = Math.max(0, baseTotal + noise);
+                pushChartPoint(liveVal);
+                renderDashboard();
+            }
         }, 2000);
 
-        // İlkin Yükləmə
         renderDashboard();
     </script>
 </body>
