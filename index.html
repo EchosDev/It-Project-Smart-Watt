@@ -378,14 +378,17 @@
         }
 
         mqttClient.on("connect", () => {
-            mqttClient.subscribe(TOPIC_DATA, (err) => {
-                if (!err) setMqttBadge("connected");
-            });
+                    mqttClient.subscribe(TOPIC_DATA, (err) => {
+                        if (!err && !isLiveWokwi) setMqttBadge("connected");
+                    });
+                });
+
+        mqttClient.on("close", () => {
+            if (!isLiveWokwi) setMqttBadge("sim");
         });
 
         mqttClient.on("offline", () => {
-            isLiveWokwi = false;
-            setMqttBadge("sim");
+            if (!isLiveWokwi) setMqttBadge("sim");
         });
 
         mqttClient.on("message", (topic, message) => {
@@ -769,11 +772,13 @@
         }
 
         setInterval(() => {
-            if (isLiveWokwi && (Date.now() - lastWokwiMsgTime > 4000)) {
-                isLiveWokwi = false;
-                setMqttBadge("sim");
-            }
-            if (!isLiveWokwi) {
+            const wokwiAlive = isLiveWokwi && (Date.now() - lastWokwiMsgTime <= 15000);
+
+            if (!wokwiAlive) {
+                if (isLiveWokwi) {
+                    isLiveWokwi = false;
+                    setMqttBadge(mqttClient.connected ? "connected" : "sim");
+                }
                 const baseTotal = getEffectiveTotalWatts();
                 const noise = baseTotal > 0 ? Math.floor(Math.random() * 12) - 6 : 0;
                 const liveVal = Math.max(0, baseTotal + noise);
