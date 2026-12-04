@@ -643,18 +643,21 @@
             const dev = devices.find(d => d.id === id);
             if (!dev || dev.isAnalog) return;
 
-            // Əgər Wokwi-nin sabit cihazıdırsa və Wokwi canlı qoşuludursa, Wokwi düyməsindən idarə olunur
-            if (dev.key && isLiveWokwi) {
-                alert("Bu cihaz Wokwi-dəki fiziki düyməyə bağlıdır — onu Wokwi simulyasiyasından yandırıb-söndürün.");
-                return;
-            }
+            const nextState = !dev.isOn;
+            dev.isOn = nextState;
 
-            dev.isOn = !dev.isOn;
-            if (dev.isOn && !lineOn) {
+            if (nextState && !lineOn) {
                 lineOn = true;
                 sendMqttCommand("ON");
             }
-            saveDevices();
+
+            if (dev.key && isLiveWokwi) {
+                const wokwiDevName = dev.key.toUpperCase();
+                sendMqttCommand(`SET:${wokwiDevName}:${nextState ? "ON" : "OFF"}`);
+            } else {
+                saveDevices();
+            }
+
             renderDashboard();
             pushChartPoint(getEffectiveTotalWatts());
         }
